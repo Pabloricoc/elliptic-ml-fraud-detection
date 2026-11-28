@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from .inference import (
@@ -19,6 +19,12 @@ from .inference import (
     predict_scores,
 )
 from .model_features import ancestry_features
+from .observability import (
+    ServiceMetrics,
+    install_observability,
+    log_event,
+    service_logger,
+)
 from .runs import read_json
 from .schema import FEATURE_COLUMNS, DatasetError
 from .triage import top_contributions, triage_step
@@ -124,6 +130,12 @@ class TriageResponse(BaseModel):
     queue: list[QueuedTransaction]
 
 
+class ReadyResponse(BaseModel):
+    status: Literal["ready"] = "ready"
+    s1_score: bool
+    s2_triage: bool
+
+
 class HealthResponse(BaseModel):
     status: Literal["ready"] = "ready"
     model: str
@@ -156,6 +168,8 @@ def create_app(
     model_run: Path | None = None, triage_run: Path | None = None
 ) -> FastAPI:
     """Load the S1 model and, when configured, the S2 triage ensemble at startup."""
+    metrics = ServiceMetrics()
+    logger = service_logger()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -172,9 +186,34 @@ def create_app(
             raise DatasetError("The S1 endpoint serves only legacy model manifests.")
         app.state.model = load_frozen_model(directory, manifest)
         app.state.triage = _load_triage(triage_run)
+        metrics.models.labels("S1", app.state.model.sha256).set(1)
+        if app.state.triage is not None:
+            metrics.models.labels("S2", app.state.triage[0].sha256).set(1)
+        log_event(
+            logger,
+            "startup",
+            s1_model_sha256=app.state.model.sha256,
+            s2_model_sha256=None
+            if app.state.triage is None
+            else app.state.triage[0].sha256,
+        )
         yield
 
     app = FastAPI(title="Elliptic Fraud Scoring", version="2.0.0", lifespan=lifespan)
+    app.state.metrics = metrics
+    install_observability(app, metrics, logger)
+
+    @app.get("/metrics", include_in_schema=False)
+    def prometheus_metrics() -> Response:
+        return metrics.exposition()
+
+    @app.get("/ready")
+    def ready(request: Request) -> ReadyResponse:
+        """Report which frozen models are loaded and able to serve."""
+        return ReadyResponse(
+            s1_score=getattr(request.app.state, "model", None) is not None,
+            s2_triage=getattr(request.app.state, "triage", None) is not None,
+        )
 
     @app.get("/health", response_model_exclude_none=True)
     def health(request: Request) -> HealthResponse:
@@ -207,6 +246,7 @@ def create_app(
                 0
             ]
         )
+        metrics.observe_scores("v1_score", [risk])
         return ScoreResponse(
             transaction_id=payload.transaction_id,
             risk_score=risk,
@@ -245,6 +285,7 @@ def create_app(
             )
         except DatasetError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
+        metrics.observe_scores("v2_triage", result.ranked["risk_score"])
         queue = []
         for tx_id, row in result.queue.iterrows():
             explained = result.contributions is not None

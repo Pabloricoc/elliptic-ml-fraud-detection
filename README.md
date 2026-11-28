@@ -91,7 +91,7 @@ The S2 v2 scorer combines the saved members' probabilities and ranks all eligibl
 
 ### Serve the model
 
-Run the local Docker or FastAPI service. `POST /v1/score` serves the legacy S1 model at confirmation. The optional `POST /v2/triage` ranks one completed step with the S2 ensemble and returns the review queue with SHAP contributions, conditional on A1. Swagger UI is at `http://127.0.0.1:8000/docs`. [Serving guide](docs/serving.md) · [S2 triage endpoint](docs/serving.md#rank-a-completed-step-with-s2)
+Run the local Docker or FastAPI service. `POST /v1/score` serves the legacy S1 model at confirmation. The optional `POST /v2/triage` ranks one completed step with the S2 ensemble and returns the review queue with SHAP contributions, conditional on A1. Swagger UI is at `http://127.0.0.1:8000/docs`. The service exposes Prometheus metrics at `/metrics`, a readiness probe at `/ready`, and JSON request logs with an `X-Request-ID`. The logs never contain transaction data. On a 4-core laptop CPU, S1 scoring takes about 11 ms per request. S2 triage of a 5,000-transaction step takes about 3.6 s. [Serving guide](docs/serving.md) · [S2 triage endpoint](docs/serving.md#rank-a-completed-step-with-s2) · [Measured performance](docs/serving.md#measured-performance)
 
 ## Dataset and repository
 

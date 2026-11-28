@@ -16,6 +16,7 @@ dependencies = [
     "mlflow>=3.18,<3.19",
     "numpy>=2,<3",
     "pandas>=2.2,<3",
+    "prometheus-client>=0.21,<1",
     "pydantic>=2.14,<2.15",
     "scikit-learn>=1.7,<1.8",
     "shap>=0.51,<0.52",
