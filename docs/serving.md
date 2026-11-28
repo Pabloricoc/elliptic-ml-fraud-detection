@@ -1,13 +1,15 @@
-# Serve the frozen model
+# Serve the frozen S1 model
 
-The API loads one trusted training directory at startup. It uses the same confirmation-time ancestry features, positive class and validation threshold as batch scoring. The directory must contain the matching `model.joblib` and `manifest.json`. The loader verifies the model checksum, predictor order and class order. Use an artifact you trained or whose source you trust, with the pinned dependency versions.
+The local API demo serves the legacy T0 XGBoost at confirmation. The S1 alternatives did not justify replacing it on the registered criteria. The descriptive S1 refit scored 0.115198 mean step AP in test and the legacy scored 0.116532. S2 LightGBM uses the completed step and anonymous variables conditional on A1. Its operating path is the batch queue. [S1 development result](experiments/phase4-tuning.md#reduced-budget-decisions) · [Final comparison](experiments/phase5-final-evaluation.md) · [S2 batch scoring](scoring.md#s2-batch-triage-with-the-v2-ensemble)
+
+Use the trusted legacy directory with the matching `model.joblib` and `manifest.json`. The service verifies the model checksum, predictor order and class order. S1 batch scoring and the service use the same confirmation-time ancestry and frozen legacy threshold.
 
 ## Run in Docker Desktop
 
-Use Linux containers and run these commands from the repository root in PowerShell. Set `$modelRun` to the directory produced by `elliptic-train`.
+Use Linux containers and run these commands from the repository root in PowerShell. Set `$modelRun` to your trusted copy of the frozen legacy directory.
 
 ```powershell
-$modelRun = (Resolve-Path 'artifacts/models/model-<run-id>').Path
+$modelRun = (Resolve-Path 'artifacts/models/model-4e919f2711a948c78cd080cb6f0e3417').Path
 docker build --tag elliptic-fraud:local .
 docker run --rm --read-only --publish 127.0.0.1:8000:8000 --mount "type=bind,source=$modelRun,target=/model,readonly" elliptic-fraud:local
 ```

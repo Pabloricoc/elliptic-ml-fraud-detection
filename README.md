@@ -1,62 +1,72 @@
-![Elliptic ML Fraud Detection — Bitcoin transaction risk, from temporal evaluation to local inference](docs/assets/elliptic-banner.svg)
+![Elliptic ML Fraud Detection](docs/assets/elliptic-banner.svg)
 
 [![Quality checks on main](https://github.com/Pabloricoc/elliptic-ml-fraud-detection/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Pabloricoc/elliptic-ml-fraud-detection/actions/workflows/ci.yml)
 [![Python 3.11 and 3.12](docs/assets/python-versions.svg)](#reproduce-the-pipeline)
 
-**An end-to-end ML engineering project for prioritising Bitcoin transactions for analyst review.** It validates the Elliptic graph, builds features from observed funding history, compares models on chronological windows and serves the selected pipeline through a local API. Batch scores feed a capacity-limited review queue with SHAP explanations.
+# What information is available, when, and what is it worth?
 
-[Results](#results) · [Architecture](#architecture) · [Dataset](#dataset) · [Reproduce](#reproduce-the-pipeline) · [API demo](#serve-the-model) · [Limitations](#limitations)
+Elliptic ML Fraud Detection compares Bitcoin transaction scoring **at confirmation (S1)** with **batch triage at the end of a step (S2)**. S1 uses observed incoming ancestry. S2 adds completed-step graph features and the release's anonymous variables.
 
-| Transactions | Directed funding edges | Time steps | Known labels |
-| ---: | ---: | ---: | ---: |
-| **203,769** | **234,355** | **49** | **46,564** (22.85%) |
+> **S2 is batch-only and conditional on A1**, the unverified assumption that the anonymous values are available by step close. **The API serves the legacy S1 XGBoost.** The evaluated S1 alternatives failed to beat the legacy model. [S1 model-selection result](docs/experiments/phase4-tuning.md#reduced-budget-decisions) · [Registered test result](docs/experiments/phase5-final-evaluation.md)
 
-## Results
+## One pre-registered test evaluation
 
-**XGBoost reached 0.0882 average precision on the labelled test subset**, compared with 0.0569 for a constant-score reference. At 50 reviews per time step, the queue captured **5 of 636 known illicit transactions** (0.79%). Average precision measures ranking on known labels. The review budget applies to the full eligible batch.
+All four frozen arms were evaluated together on steps 40–49. The table compares the deployed S1 model with the primary S2 candidate, a five-seed LightGBM.
 
-| Candidate | Validation AP · steps 30–39 | Test AP · steps 40–49 |
+| Test result | S1 legacy XGBoost | S2 LightGBM, conditional on A1 |
 | --- | ---: | ---: |
-| Standardised logistic regression | 0.1370 | — |
-| **CPU XGBoost** | **0.2025** | **0.0882** |
+| Mean AP per step | **0.117** | **0.446** (95% CI 0.24–0.66) |
+| Known illicit hits at 50 reviews per step | **5** | **98**, about **15×** the uniform random expectation |
+| ROC-AUC on known labels | **0.63** | **0.93** |
 
-Validation AP selected XGBoost for the test window. The validation-selected threshold of **0.168804** (rounded) yielded **9.23% precision** and **51.57% recall** over 11,184 test transactions with known labels. The held-out queue selected 500 of 46,647 eligible transactions, including 456 with unknown outcomes. The overall precision of that queue remains undetermined. [Split, label policy and full results](docs/evaluation.md#recorded-local-result)
+S2 LightGBM also had a positive paired AP interval against the untuned S2 Random Forest on the same feature contract. The report includes both primary contrasts, the descriptive S1 refit contrast and the results for all four arms. The queue counts known illicit hits across all eligible rows. Unknown outcomes leave overall queue precision unobserved. [Final test tables and paired intervals](docs/experiments/phase5-final-evaluation.md) · [Top-50 queue compared with random by step](docs/assets/queue-vs-random.png)
 
-![Stacked bars for ten test steps with 50 reviews each. Across 500 slots, 5 are known illicit, 39 known licit and 456 unlabelled.](docs/assets/review-queue.png)
+## Where the test gain weakened
 
-Across all 46,647 scored transactions, **observed parent count** had the largest mean absolute SHAP contribution at **0.491 log-odds**. Each queued transaction also gets its four signed contributions. The scoring command checks that the base value and the contributions reconstruct the model score. [Explanation methodology and recorded batch](docs/scoring.md#recorded-replay)
+- **Step 43 marked a sharp drop.** S2 LightGBM mean step AP fell from **0.88 on steps 40–42** to **0.26 on steps 43–49**. The split is descriptive. [Step-43 test split](docs/experiments/phase5-final-evaluation.md#descriptive-split-at-step-43)
+- **Timing mattered in development.** A matched two-step embargo reduced the 169-column LightGBM's development AP from **0.935 to 0.905**. [Registered limitations](docs/experiments/phase5-final-evaluation.md#interpretation-and-limitations)
+- **The test had prior exposure.** This was the single evaluation under the approved protocol on a previously observed holdout. The ledger records the earlier legacy evaluation, replay and re-measurement. [Holdout ledger](docs/experiments/test-ledger.md)
+- **Labels and graph coverage are incomplete.** The release is a retrospective subgraph and label maturity dates are unavailable. Serving scores and review hits describe the observed graph and known outcomes. [Evaluation and data limits](docs/evaluation.md)
 
-![Mean absolute SHAP contributions in log-odds: observed parent count 0.491, ancestor depth 0.134, maximum parent indegree 0.043 and mean parent indegree 0.013.](docs/assets/shap-importance.png)
+![Per-step test AP for all four frozen arms, with steps 43–49 shaded to show the later period.](docs/assets/test-step-ap.png)
+
+## How the experiment was run
+
+Compare feature tiers and model families with [walk-forward folds](docs/evaluation.md#predictive-evaluation-protocol) on steps 1–39. Use the [tier ablation](docs/experiments/phase3-ablation.md) and [tuning review](docs/experiments/phase4-tuning.md) to select candidates on development. Then [pre-register](docs/experiments/preregistration.md) the shortlist, thresholds and bootstrap, freeze the models and run [one shared test evaluation](docs/experiments/phase5-final-evaluation.md) on steps 40–49. Record access in the [test ledger](docs/experiments/test-ledger.md).
+
+### Feature ablation on development
+
+The largest measured gain came from the anonymous variables. Expanding ancestry and adding more graph-derived aggregates changed AP much less. Phase 6 (GNN) is outside scope based on the observed gains and feature-availability limits. The ablation measures these feature sets and leaves the incremental value of a GNN unmeasured. [Evidence and scope decision](docs/evaluation.md#why-phase-6-is-outside-scope)
+
+| Scenario and feature tier | Model | Development mean step AP | Descriptive 95% interval |
+| --- | --- | ---: | --- |
+| S1 · T0 ancestry | XGBoost | 0.217 | 0.175–0.261 |
+| S1 · T1 extended ancestry | XGBoost | 0.208 | 0.167–0.251 |
+| S2 · T1b completed-step structure | Random Forest | 0.214 | 0.173–0.265 |
+| S2 · T2 anonymous local variables | Random Forest | 0.919 | 0.860–0.968 |
+| S2 · T1b+T2+T3, including released aggregates | Random Forest | 0.924 | 0.867–0.972 |
+
+The intervals resample complete validation steps within each fold. All S2 development rows are conditional on A1. [Figure inputs and interval method](docs/assets/README.md) · [Development step AP](docs/assets/development-step-ap.png) · [Test cutoff ties](docs/assets/cutoff-ties.png)
+
+![Development mean step AP and 95% intervals for all nominal feature tiers, comparing XGBoost and Random Forest.](docs/assets/tier-ablation.png)
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    A["Elliptic CSVs<br/>Schema and edge checks"] --> B["Temporal split<br/>Funding ancestry features"]
-    B --> C["Logistic regression<br/>and CPU XGBoost"]
-    C --> D["Frozen model<br/>and validation threshold"]
-    D --> E["Batch ranking<br/>and SHAP"]
-    D --> F["FastAPI scoring<br/>in Docker"]
-    E --> G["Local MLflow<br/>aggregate tracking"]
-    C --> G
+    D["Validated Elliptic graph"] --> S1["S1 · incoming ancestry at confirmation"]
+    D --> S2["S2 · completed-step features under A1"]
+    S1 --> API["Legacy T0 XGBoost · FastAPI / Docker"]
+    S2 --> B["Frozen v2 LightGBM ensemble · batch scoring"]
+    B --> Q["Capacity-limited review queue"]
+    S1 --> E["Chronological evaluation"]
+    S2 --> E
+    E --> M["Local aggregate reports · MLflow"]
 ```
-
-- **Data engineering.** Parse the headerless CSV, preserve exact transaction IDs, validate the class join and check that each funding edge stays in its own time step.
-- **Graph features and temporal validation.** Split by complete time steps before modelling. At confirmation, derive four features from incoming funding ancestry. Fit on steps 1–29, select the model and threshold on 30–39, then evaluate on 40–49.
-- **Reproducible scoring.** Use the same feature builder, verified model artifact and saved threshold in the batch job and API. Keep the review budget separate from the threshold decision.
-- **MLOps and quality.** Fingerprint the input CSVs and fitted model, track aggregate reports with MLflow and check parity between API and batch scores. GitHub Actions tests synthetic inputs on Ubuntu, Windows and in a Docker HTTP smoke test.
-
-## Dataset
-
-The original Elliptic release contains **4,545 known illicit**, **42,019 known licit** and **157,205 unlabelled** transactions. Unlabelled transactions can supply graph context and enter the review queue. Supervised fitting and evaluation use the known labels.
-
-![Transaction volume and known-label coverage across all 49 time steps, with the training, validation and test windows marked.](docs/assets/temporal-coverage.png)
-
-The graph features use observed parent count, mean and maximum parent indegree, and observed ancestor depth. The 165 anonymous release columns include neighbourhood aggregates whose availability at confirmation is uncertain. The feature allowlist uses incoming ancestry so downstream spending leaves an earlier score unchanged. [Dataset provenance and access terms](data/README.md) · [Feature policy](docs/evaluation.md#phase-2-experiment)
 
 ## Reproduce the pipeline
 
-Use Python **3.11 or 3.12**. Run these commands from the repository root.
+Use Python 3.11 or 3.12 from the repository root.
 
 | Environment | Create and activate a virtual environment |
 | --- | --- |
@@ -68,102 +78,26 @@ python -m pip install -c constraints-dev.txt -e ".[dev]"
 python -m ruff check .
 python -m ruff format --check .
 python -m pytest
+python docs/assets/build_figures.py
 ```
 
-The quality checks use synthetic inputs and run without the dataset. On Windows with activation restricted, invoke `.\.venv\Scripts\python.exe` and the CLI executables under `.\.venv\Scripts\` directly.
+The checks use synthetic data. The figure command uses the published aggregates and runs without the dataset or fitted model files. Development experiments use the verified development export. The saved report and ledger record the completed test evaluation. [Evaluation workflow](docs/evaluation.md) · [Rebuild figures](docs/assets/README.md)
 
-### Audit, train and track
+### Score a completed batch
 
-Place the three original CSVs in `data/raw/`, following the [dataset guide](data/README.md). Use `--data-dir` to select a different local directory.
+The S2 v2 scorer combines the saved members' probabilities and ranks all eligible transactions within each completed step. Use a trusted local ensemble and a separate authorised batch. [S2 input contract, command and outputs](docs/scoring.md#s2-batch-triage-with-the-v2-ensemble)
 
-```sh
-elliptic-data validate
-elliptic-data analyze
-elliptic-train
-```
+### Serve the model
 
-The EDA run writes class, feature and time-step summaries. Training writes the selected model, metrics, per-step queue counts and manifest to a new directory under `artifacts/models/`. Use that output path as `model-<run-id>`. Scoring prints a second run path under `artifacts/scores/`.
+Run the local Docker or FastAPI demo with the frozen legacy S1 model. Swagger UI exposes `GET /health` and `POST /v1/score` at `http://127.0.0.1:8000/docs`. [Serving guide and synthetic request](docs/serving.md)
 
-```sh
-elliptic-score --model-run "artifacts/models/model-<run-id>"
-elliptic-track --model-run "artifacts/models/model-<run-id>" --score-run "artifacts/scores/score-<run-id>"
-mlflow server --backend-store-uri sqlite:///artifacts/tracking/mlflow.db --host 127.0.0.1 --port 5000
-```
+## Dataset and repository
 
-Open `http://127.0.0.1:5000` to view the tracked run in MLflow. Review the local score and queue CSVs separately from the aggregate tracking reports. [Batch outputs and tracking](docs/scoring.md)
+The original Elliptic release describes Bitcoin transactions and their observed funding edges. Known illicit and licit labels enter supervised metrics. Unlabelled transactions can provide graph context and enter the review queue. Keep the CSVs, fitted models, transaction-level scores and MLflow stores in ignored local directories. The dataset licence is **CC BY-NC-ND 4.0**, independent of any licence chosen for the code. [Dataset guide and licence](data/README.md#licence-and-provenance)
 
-## Serve the model
-
-With Docker Desktop running Linux containers, build the image and mount your trusted training run read-only. This PowerShell example uses the path printed by `elliptic-train`.
-
-```powershell
-$modelRun = (Resolve-Path 'artifacts/models/model-<run-id>').Path
-docker build --tag elliptic-fraud:local .
-docker run --rm --read-only --publish 127.0.0.1:8000:8000 --mount "type=bind,source=$modelRun,target=/model,readonly" elliptic-fraud:local
-```
-
-Open `http://127.0.0.1:8000/docs` for Swagger UI. `GET /health` reports readiness and the loaded model fingerprint. `POST /v1/score` scores one transaction with its observed funding graph.
-
-```mermaid
-sequenceDiagram
-    participant Client
-    participant API as FastAPI
-    participant Model as Frozen pipeline
-    Client->>API: POST /v1/score with target and funding edges
-    API->>API: Validate graph and derive ancestry features
-    API->>Model: Score the target with the saved pipeline
-    Model-->>API: Illicit-class score
-    API-->>Client: Score, threshold, decision and model hash
-```
-
-<details>
-<summary>Swagger UI and an actual API response</summary>
-
-![Swagger UI from the locally running service, exposing GET /health and POST /v1/score.](docs/assets/fastapi-openapi.png)
-
-This request uses invented IDs and edges. The response below was generated locally by the saved XGBoost model.
-
-```json
-{
-  "transaction_id": "0004",
-  "transactions": ["0001", "0002", "0003", "0004"],
-  "funding_edges": [
-    {"source_id": "0001", "target_id": "0003"},
-    {"source_id": "0002", "target_id": "0004"},
-    {"source_id": "0003", "target_id": "0004"}
-  ]
-}
-```
-
-```json
-{
-  "transaction_id": "0004",
-  "risk_score": 0.024288879707455635,
-  "threshold": 0.16880415380001068,
-  "above_threshold": false,
-  "model_sha256": "b66ee19643d20a1af4e7a393d9d9194f163a04869a2997a04d7d7ebfba9e4282"
-}
-```
-
-</details>
-
-[Serving guide, native launch and container smoke test](docs/serving.md)
-
-## Limitations
-
-- **Selective labels.** 77.15% of the graph is unlabelled. The supervised metrics cover known outcomes, and the queue's 456 unlabelled selections limit conclusions about its yield.
-- **Historical coverage.** The release is a retrospective subgraph, and label publication dates are unavailable. Real-time use would need an auditable graph feed and known label delays.
-- **Operating point and validation.** The score is uncalibrated. The fixed review budget recovered few known illicit transactions. A larger chronological evaluation with fresher labels would help test stability and compare queue policies.
-- **Serving scope.** FastAPI and Docker provide a local demo. Operational use would require separate deployment validation and monitoring.
-
-## Repository guide
-
-| Location | Contents |
+| Path | Contents |
 | --- | --- |
-| [`src/elliptic_fraud/`](src/elliptic_fraud) | CSV validation, graph features, modelling, batch scoring, SHAP, tracking and HTTP inference |
-| [`tests/`](tests) and [`scripts/`](scripts) | Offline tests and a synthetic Docker API smoke test |
-| [`data/README.md`](data/README.md) | Dataset layout, provenance and usage terms |
-| [`docs/`](docs) | Evaluation protocol, scoring and serving guides, portfolio figures and [release preparation](docs/release.md) |
-| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Automated quality checks on Ubuntu, Windows and Docker |
-
-The dataset, fitted model, transaction-level outputs and MLflow store are generated or supplied locally. The portfolio figures use aggregate statistics from the recorded experiment. [Figure provenance](docs/assets/README.md)
+| [`src/elliptic_fraud/`](src/elliptic_fraud) | Validation, feature contracts, modelling, scoring, tracking and inference |
+| [`tests/`](tests) | Synthetic regression tests |
+| [`docs/`](docs) | Protocol, results, guides and figure provenance |
+| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Quality checks on Ubuntu, Windows and Docker |

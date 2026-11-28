@@ -1,16 +1,31 @@
 # Batch scoring and experiment tracking
 
-Phase 3 replays a saved model on complete Elliptic time steps. It supports both Phase 2 winners, including training directories created before the scoring command existed. A run uses the feature order, positive class, validation threshold, ranking seed and review capacity of its training run.
+The batch scorer accepts trusted saved models and complete, authorised Elliptic-format steps. It uses the feature order, positive class, threshold, ranking seed and review capacity of the saved run. S1 uses the original confirmation-time ancestry. S2 ranks a completed step and is conditional on A1. [Feature contracts](feature-sets.md)
 
-## Inputs and scoring time
+## S2 batch triage with the v2 ensemble
+
+Use the saved `s2_lgbm` directory from Phase 5. Its top-level `manifest.json` binds the ordered seed directories `seed-42` through `seed-46`. Each seed directory contains its own version 2 manifest and `model.joblib`. The batch scorer checks the descriptor, member and manifest digests, predictor order and class order before inference. Each member supplies a positive-class probability and the final score is their arithmetic mean. [Frozen models and evaluation](experiments/phase5-final-evaluation.md#frozen-arms)
+
+Supply a separate authorised input directory containing complete steps from a closed batch. Use the original headerless transaction CSV layout with the transaction ID, time step and all 165 anonymous variables in release order. Include the directed edge CSV. A class file is optional and stays outside the scoring path. The scorer uses the registered `T1b+T2+T3 v1` contract, combining completed-step structure, anonymous local variables and supplied aggregates. A1 governs the availability of those variables.
+
+```sh
+python -m pip install -c constraints-dev.txt -e ".[lightgbm]"
+elliptic-score --model-run "artifacts/experiments/phase5-final/<frozen-run>/s2_lgbm" --data-dir "data/processed/approved-batch" --output-dir "artifacts/experiments/s2-batch" --first-step 1 --last-step 1
+```
+
+Replace `<frozen-run>` with the trusted local run directory and set both inclusive bounds to the steps in your authorised batch. The example scores one completed step. The archived test report is the reference for the registered evaluation. [Holdout access ledger](experiments/test-ledger.md)
+
+The ensemble writes `scores.csv`, the top-50-per-step `review_queue.csv` and `summary.json`. The summary records the aggregate counts, member seeds, feature contract, A1, threshold and input hashes. Both CSVs contain individual records and belong in ignored local storage. The average is an uncalibrated score. The diagnostic threshold and the capacity-limited ranking are separate rules. The single-estimator path below produces the SHAP outputs.
+
+## Legacy S1 inputs and scoring time
 
 Pass a trusted local training directory with its original `model.joblib` and `manifest.json`. The loader verifies the model checksum before deserialising it and checks the saved feature order and class order. A checksum identifies the bytes. Use a model that you trained or whose source you trust.
 
-Point `--data-dir` at the directory containing the original headerless transaction feature CSV and directed edge CSV. Scoring reads the IDs and time steps from the first file and the funding edges from the second. It validates row widths, unique node IDs, edge endpoints and time-step boundaries. Anonymous numeric values are outside the scoring schema. The class CSV is optional and is never opened by the scorer.
+Point `--data-dir` at the directory containing the headerless transaction feature CSV and directed edge CSV. S1 reads the IDs and time steps from the first file and the funding edges from the second. It validates row widths, unique node IDs, edge endpoints and time-step boundaries. The class CSV is optional. S1 uses the graph context available at confirmation.
 
 The default window is the model's recorded test period. Use `--first-step` and `--last-step` to replay a different inclusive range in the original 49-step release. Supply complete steps so that the observed ancestors of each transaction are available. Scores use the four confirmation-time predictors from training. The queue is formed at the end of each step.
 
-## Read a scoring run
+## Read a legacy S1 scoring run
 
 The command prints a new directory under `artifacts/scores/`. Each successful run contains the following outputs.
 
@@ -29,7 +44,7 @@ For XGBoost, TreeSHAP uses the fitted trees' training path weights. For logistic
 
 `elliptic-track --model-run <directory>` imports a completed training comparison. Add `--score-run <directory>` to include the aggregate batch results. The tracker checks that both directories refer to the same training manifest and model. It logs both candidates' validation AP, the selected model's operating point, original test metrics, queue counts and, when available, the batch SHAP importance. The training manifest artifact holds the feature definitions, label policy, hyperparameters and dependency versions.
 
-The default store is `artifacts/tracking/mlflow.db`, with local aggregate artifacts next to it. Reimporting identical reports returns the existing finished run ID. Use `--tracking-dir` to choose another local store. To browse the default store, run `mlflow server --backend-store-uri sqlite:///artifacts/tracking/mlflow.db --host 127.0.0.1 --port 5000` from the project root and open `http://127.0.0.1:5000`. Stop the local server with Ctrl+C. [MLflow backend stores](https://mlflow.org/docs/latest/self-hosting/architecture/backend-store/)
+The legacy store is `artifacts/tracking/mlflow.db`, with local aggregate artifacts next to it. Reimporting identical legacy reports returns the existing finished run ID. Use `--tracking-dir` to choose another local store. The completed Phase 5 aggregates are in the separate local store `artifacts/experiments/phase5-final/tracking/mlflow.db`. To browse them, run `mlflow server --backend-store-uri sqlite:///artifacts/experiments/phase5-final/tracking/mlflow.db --host 127.0.0.1 --port 5000` from the project root and open `http://127.0.0.1:5000`. Stop the local server with Ctrl+C. [MLflow backend stores](https://mlflow.org/docs/latest/self-hosting/architecture/backend-store/)
 
 The score table and review queue contain transaction-level records. Keep both files in local, Git-ignored storage. The tracker copies only the training manifest, aggregate training metrics, optional batch summary and aggregate SHAP plot. A replay of the Phase 2 test window uses the same observations and provides no additional independent performance measurement.
 
