@@ -11,7 +11,7 @@ from pathlib import Path
 import pandas as pd
 import xgboost
 
-from .explanations import explain_scores, plot_importance
+from .explanations import explain_scores, explain_seed_average, plot_importance
 from .inference import (
     FrozenSeedAverage,
     load_frozen_model,
@@ -150,30 +150,36 @@ def score_batch(
     if frozen.name == "lightgbm":
         summary["environment"]["packages"]["lightgbm"] = version("lightgbm")
     if isinstance(frozen, FrozenSeedAverage):
-        summary["aggregation"] = "mean_probability"
-        summary["member_seeds"] = frozen.seeds
+        contributions, base, residual = explain_seed_average(
+            tuple(member.pipeline for member in frozen.members), features
+        )
+        summary.update(
+            aggregation="mean_probability",
+            member_seeds=frozen.seeds,
+            explanation_target="mean_member_log_odds",
+            max_mean_log_odds_reconstruction_error=residual,
+        )
     else:
         contributions, base, residual = explain_scores(
             frozen.pipeline, features, scores
         )
-        units = "probability" if base.name == "base_probability" else "log-odds"
-        importance = contributions.abs().mean().sort_values(ascending=False)
-        queue = queue.join(features).join(base).join(contributions.add_prefix("shap_"))
-        summary.update(
-            explanation_units=units,
-            mean_abs_shap=importance.to_dict(),
-            max_score_reconstruction_error=residual,
-        )
+        summary["max_score_reconstruction_error"] = residual
+    units = "probability" if base.name == "base_probability" else "log-odds"
+    importance = contributions.abs().mean().sort_values(ascending=False)
+    queue = queue.join(features).join(base).join(contributions.add_prefix("shap_"))
+    summary.update(explanation_units=units, mean_abs_shap=importance.to_dict())
     with new_run(output_dir, "score") as (staging, destination):
         ranked.to_csv(staging / "scores.csv")
         queue.to_csv(staging / "review_queue.csv")
         write_json(staging / "summary.json", summary)
-        if not isinstance(frozen, FrozenSeedAverage):
-            plot_path = staging / "shap_importance.png"
-            if units == "probability":
-                plot_importance(importance, plot_path, units=units)
-            else:
-                plot_importance(importance, plot_path)
+        plot_path = staging / "shap_importance.png"
+        plot_values = (
+            importance.head(15) if isinstance(frozen, FrozenSeedAverage) else importance
+        )
+        if units == "probability":
+            plot_importance(plot_values, plot_path, units=units)
+        else:
+            plot_importance(plot_values, plot_path)
     return destination
 
 

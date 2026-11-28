@@ -3,6 +3,7 @@ from shutil import copyfile
 from statistics import mean
 
 import numpy as np
+import pandas as pd
 import pytest
 from xgboost import XGBClassifier
 
@@ -112,8 +113,21 @@ def test_frozen_four_arm_evaluation_publishes_outputs_and_rejects_retry(
     summary = read_json(batch / "summary.json")
     assert summary["availability_assumption"] == "conditional on A1"
     assert summary["member_seeds"] == [42, 43, 44, 45, 46]
-    for name in ("scores.csv", "review_queue.csv"):
-        assert (batch / name).read_bytes() == (result / "s2_lgbm" / name).read_bytes()
+    assert summary["explanation_units"] == "log-odds"
+    assert summary["explanation_target"] == "mean_member_log_odds"
+    assert summary["max_mean_log_odds_reconstruction_error"] < 2e-6
+    assert (batch / "scores.csv").read_bytes() == (
+        result / "s2_lgbm" / "scores.csv"
+    ).read_bytes()
+    queue = pd.read_csv(batch / "review_queue.csv", dtype={"tx_id": "string"})
+    ranked = pd.read_csv(
+        result / "s2_lgbm" / "review_queue.csv", dtype={"tx_id": "string"}
+    )
+    pd.testing.assert_frame_equal(queue[ranked.columns], ranked)
+    assert "base_log_odds" in queue
+    assert set(summary["mean_abs_shap"]) == set(summary["features"])
+    assert all(f"shap_{feature}" in queue for feature in summary["features"])
+    assert (batch / "shap_importance.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
 
     member = model / "seed-42" / "manifest.json"
     member.write_bytes(member.read_bytes() + b"\n")

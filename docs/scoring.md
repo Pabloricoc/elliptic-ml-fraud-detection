@@ -15,7 +15,11 @@ elliptic-score --model-run "artifacts/experiments/phase5-final/<frozen-run>/s2_l
 
 Replace `<frozen-run>` with the trusted local run directory and set both inclusive bounds to the steps in your authorised batch. The example scores one completed step. The archived test report is the reference for the registered evaluation. [Holdout access ledger](experiments/test-ledger.md)
 
-The ensemble writes `scores.csv`, the top-50-per-step `review_queue.csv` and `summary.json`. The summary records the aggregate counts, member seeds, feature contract, A1, threshold and input hashes. Both CSVs contain individual records and belong in ignored local storage. The average is an uncalibrated score. The diagnostic threshold and the capacity-limited ranking are separate rules. The single-estimator path below produces the SHAP outputs.
+The ensemble writes `scores.csv`, the top-50-per-step `review_queue.csv`, `summary.json` and `shap_importance.png`. The summary records aggregate counts, member seeds, feature contract, A1, threshold and input hashes. Both CSVs contain individual records and belong in ignored local storage. The score is uncalibrated. The diagnostic threshold and capacity-limited ranking are separate rules.
+
+TreeSHAP explains each member in its native log-odds. The scorer averages the signed contributions feature by feature and averages the base values across the five members. `review_queue.csv` includes `base_log_odds` and the averaged `shap_` contributions. Their sum reconstructs the **mean of the members' log-odds**. The ranking score is the **mean of the members' probabilities**. Because the sigmoid is nonlinear, applying it to the reconstructed mean log-odds generally gives a different value from the ranking score.
+
+`summary.json` records `explanation_target=mean_member_log_odds` and `max_mean_log_odds_reconstruction_error`, the maximum absolute residual against the mean native raw margin across the batch. It also records the mean absolute averaged contribution for every feature. `shap_importance.png` displays the 15 largest of these values in log-odds.
 
 ## Legacy S1 inputs and scoring time
 
