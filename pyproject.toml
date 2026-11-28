@@ -44,6 +44,7 @@ elliptic-experiment = "elliptic_fraud.ablation:main"
 elliptic-tune = "elliptic_fraud.tuning:main"
 elliptic-train = "elliptic_fraud.train:main"
 elliptic-score = "elliptic_fraud.scoring:main"
+elliptic-monitor = "elliptic_fraud.monitoring:main"
 elliptic-track = "elliptic_fraud.tracking:main"
 
 [tool.pytest.ini_options]
