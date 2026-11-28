@@ -12,7 +12,13 @@ from xgboost import XGBClassifier
 
 from .ablation import FAMILY_PARAMS
 from .folds import DEV_STEPS, development_folds, slice_development, validate_development
-from .inference import FrozenModel, load_frozen_model, predict_scores
+from .inference import (
+    FrozenModel,
+    load_frozen_model,
+    load_seed_average,
+    mean_member_scores,
+    predict_scores,
+)
 from .ingestion import EllipticDataset
 from .model_evaluation import validation_threshold
 from .model_features import FeatureSet, Window, build_feature_set, get_feature_set
@@ -58,11 +64,7 @@ class Arm:
 
     def score(self, features: pd.DataFrame) -> pd.Series:
         """Predict once per member and take the registered probability mean."""
-        scores = (
-            predict_scores(member.pipeline, features).astype("float64")
-            for member in self.members
-        )
-        return sum(scores) / len(self.members)
+        return mean_member_scores(self.members, features)
 
 
 def legacy_model(path: Path) -> FrozenModel:
@@ -252,33 +254,7 @@ def load_arms(directory: Path, freeze: dict, legacy: FrozenModel) -> dict[str, A
                 raise DatasetError(
                     "LightGBM members differ from the registered ensemble."
                 )
-            members = []
-            for seed, digest in zip(
-                SEEDS, manifest["member_manifest_sha256"], strict=True
-            ):
-                member = path / f"seed-{seed}"
-                member_path = member / "manifest.json"
-                if file_digest(member_path) != digest:
-                    raise DatasetError("A LightGBM member manifest changed.")
-                member_manifest = read_json(member_path)
-                frozen = load_frozen_model(member, member_manifest)
-                if (
-                    member_manifest["seed"] != seed
-                    or member_manifest["params"]["random_state"] != seed
-                    or member_manifest["params"]["n_estimators"] != LGBM_ROUNDS
-                    or frozen.feature_set.manifest() != contract.manifest()
-                    or frozen.threshold != cutoff
-                ):
-                    raise DatasetError(
-                        "A frozen LightGBM member has the wrong contract."
-                    )
-                members.append(frozen)
-            hashes = [model.sha256 for model in members]
-            if (
-                hashes != manifest["members"]
-                or snapshot_digest({"members": hashes}) != identity["model_sha256"]
-            ):
-                raise DatasetError("LightGBM member digests do not match the freeze.")
+            members = load_seed_average(path, manifest).members
         else:
             members = [load_frozen_model(path, manifest)]
         arms[key] = Arm(tuple(members), contract, cutoff)
