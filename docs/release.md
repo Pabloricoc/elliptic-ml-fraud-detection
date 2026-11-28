@@ -1,17 +1,19 @@
-# Release v1.0.0
+# Release v2.0.0
 
-`v1.0.0` is the first GitHub release of the completed portfolio project. The tag marks the reviewed code and documentation on `main` after GitHub Actions succeeds on that commit. The Python distribution version in [`pyproject.toml`](../pyproject.toml) is `1.0.0`. GitHub supplies the tagged source archives. Fitted models, scores and data stay local, because the dataset licence (CC BY-NC-ND 4.0) restricts redistributing derived works. [Dataset licence and provenance](../data/README.md#licence-and-provenance)
+`v2.0.0` is the completed portfolio release. The earlier `v1.0.0` release (26 November 2026, commit `9248c37`) remains as the record of the original baseline: four ancestry features and test AP 0.088. Published tags are never moved. The `v2.0.0` tag marks the reviewed code and documentation on `main` after GitHub Actions succeeds on that commit. The Python distribution version in [`pyproject.toml`](../pyproject.toml) is `2.0.0`, which matches the API version. GitHub supplies the tagged source archives. Fitted models, scores and data stay local, because the dataset licence (CC BY-NC-ND 4.0) restricts redistributing derived works. [Dataset licence and provenance](../data/README.md#licence-and-provenance)
 
 ## Release checklist
 
 - [x] Code licensed under MIT. Dataset terms are recorded separately.
 - [x] Registered test evaluation, drift replay and model card published.
 - [ ] CI passes on the merge commit of this release preparation.
-- [ ] Tag `v1.0.0` at that commit and publish the release notes below.
+- [ ] Tag `v2.0.0` at that commit and publish the release notes below.
 
 ## Release notes
 
-**Elliptic ML Fraud Detection v1.0.0**
+**Elliptic ML Fraud Detection v2.0.0**
+
+Compared with `v1.0.0`, this release replaces the baseline queue with a pre-registered evaluation of two scoring scenarios, adds S2 triage, drift monitoring and service observability, and documents the whole study.
 
 This release ranks Bitcoin transactions for anti-money-laundering review on the Elliptic graph. It asks what the information is worth, and when it becomes available. It separates confirmation-time scoring (S1) from end-of-step batch triage (S2). Every S2 result is conditional on A1, the unverified assumption that the release's anonymous values are known when the step closes.
 
