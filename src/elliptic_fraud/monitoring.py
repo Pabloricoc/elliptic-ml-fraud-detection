@@ -136,6 +136,9 @@ class MonitorReference:
 
     Alarms use predictor PSI only. The final model was fitted on the reference
     steps, so reference scores are in-sample and score PSI stays descriptive.
+    Predictors that are constant within every reference step (step-level
+    variables such as the weak component size) take a new value in every new
+    step, so they are measured but excluded from both alarm channels.
     """
 
     score: Histogram
@@ -144,6 +147,7 @@ class MonitorReference:
     f4_threshold: float
     top_limit: float
     median_limit: float
+    step_level: tuple[str, ...] = ()
 
     @classmethod
     def from_document(cls, document: dict) -> "MonitorReference":
@@ -164,6 +168,7 @@ class MonitorReference:
             f4_threshold=document["f4_threshold"],
             top_limit=document["top_limit"],
             median_limit=document["median_limit"],
+            step_level=tuple(document["step_level"]),
         )
 
 
@@ -194,8 +199,11 @@ def step_signals(
             name: profile.psi(batch[name])
             for name, profile in reference.predictors.items()
         }
-        median_psi = float(np.median(list(feature_psi.values())))
-        top_psi = float(np.mean([feature_psi[name] for name in reference.top_features]))
+        monitored = [name for name in feature_psi if name not in reference.step_level]
+        median_psi = float(np.median([feature_psi[name] for name in monitored]))
+        top_psi = float(
+            np.median([feature_psi[name] for name in reference.top_features])
+        )
         top_alarm = top_psi > reference.top_limit
         median_alarm = median_psi > reference.median_limit
         rows.append(
@@ -204,9 +212,12 @@ def step_signals(
                 "transactions": len(batch),
                 "edges": int(edge_counts.get(step, 0)),
                 "median_feature_psi": median_psi,
-                "top_feature_mean_psi": top_psi,
+                "top_feature_median_psi": top_psi,
                 "top_feature_psi": {
                     name: feature_psi[name] for name in reference.top_features
+                },
+                "step_level_psi": {
+                    name: feature_psi[name] for name in reference.step_level
                 },
                 # Descriptive only: reference scores are in-sample for the model.
                 "score_psi": reference.score.psi(observed),
@@ -221,14 +232,25 @@ def step_signals(
 
 
 def _profiles(
-    features: pd.DataFrame, scores: pd.Series, f4_threshold: float, top: tuple
+    features: pd.DataFrame,
+    scores: pd.Series,
+    f4_threshold: float,
+    top: tuple,
+    step_level: tuple,
 ) -> dict[str, Any]:
     return {
         "score": fit_histogram(scores),
         "predictors": {name: fit_histogram(features[name]) for name in features},
         "f4_threshold": f4_threshold,
         "top_features": top,
+        "step_level": step_level,
     }
+
+
+def step_level_predictors(features: pd.DataFrame, steps: pd.Series) -> tuple[str, ...]:
+    """Name predictors that take one value within every step of the sample."""
+    distinct = features.groupby(steps, sort=True).nunique()
+    return tuple(name for name in features if distinct[name].max() == 1)
 
 
 def calibrate_reference(
@@ -265,12 +287,16 @@ def calibrate_reference(
         raise DatasetError(
             "Calibration requires complete development steps 20–39 and predictor importance."
         )
-    top = tuple(
-        sorted(importance.index, key=lambda name: (-importance[name], name))[:10]
+    step_level = step_level_predictors(
+        features.loc[in_reference], steps.loc[in_reference]
     )
+    candidates = [name for name in importance.index if name not in step_level]
+    top = tuple(sorted(candidates, key=lambda name: (-importance[name], name))[:10])
 
     def profile(mask: pd.Series) -> dict[str, Any]:
-        return _profiles(features.loc[mask], scores.loc[mask], f4_threshold, top)
+        return _profiles(
+            features.loc[mask], scores.loc[mask], f4_threshold, top, step_level
+        )
 
     unbounded = {"top_limit": float("inf"), "median_limit": float("inf")}
     full = profile(in_reference)
@@ -293,6 +319,7 @@ def calibrate_reference(
                 predictors=interim.predictors,
                 top_features=interim.top_features,
                 f4_threshold=interim.f4_threshold,
+                step_level=interim.step_level,
                 **limits,
             )
             rows.extend(
@@ -310,7 +337,7 @@ def calibrate_reference(
     limits = {
         "top_limit": float(
             np.quantile(
-                [row["top_feature_mean_psi"] for row in values],
+                [row["top_feature_median_psi"] for row in values],
                 ALARM_QUANTILE,
                 method="linear",
             )

@@ -99,6 +99,31 @@ def test_score_drift_alone_never_raises_the_alarm() -> None:
     assert row["score_psi"] > 1 and not row["alarm"]
 
 
+def test_step_level_predictors_are_measured_but_never_alarm() -> None:
+    baseline = np.tile([0.1, 0.3, 0.5, 0.7], 20)
+    steps = pd.Series(np.repeat(range(20, 40), 4))
+    # A step-level variable, like the component size, is constant per step.
+    features = pd.DataFrame({"x": baseline, "size": steps.astype("float64") * 100})
+    reference, _ = calibrate_reference(
+        features,
+        steps,
+        pd.Series(baseline),
+        {},
+        pd.Series({"x": 1.0, "size": 5.0}),
+        0.4,
+    )
+    assert reference.step_level == ("size",)
+    assert reference.top_features == ("x",)
+    (row,) = step_signals(
+        reference,
+        pd.DataFrame({"x": [0.1, 0.3, 0.5, 0.7], "size": [9999.0] * 4}),
+        pd.Series([40] * 4),
+        pd.Series([0.1, 0.3, 0.5, 0.7]),
+        {},
+    )
+    assert row["step_level_psi"]["size"] > 1 and not row["alarm"]
+
+
 def test_reference_steps_are_calibrated_without_themselves() -> None:
     values = np.tile([0.1, 0.3, 0.5, 0.7], 20)
     values[60:64] = 5.0  # step 35 differs from every other development step
