@@ -19,7 +19,9 @@ All four frozen arms were evaluated together on steps 40–49. The table compare
 | Known illicit hits at 50 reviews per step | **5** | **98**, about **15×** the uniform random expectation |
 | ROC-AUC on known labels | **0.63** | **0.93** |
 
-S2 LightGBM also had a positive paired AP interval against the untuned S2 Random Forest on the same feature contract. The report includes both primary contrasts, the descriptive S1 refit contrast and the results for all four arms. The queue counts known illicit hits across all eligible rows. Unknown outcomes leave overall queue precision unobserved. [Final test tables and paired intervals](docs/experiments/phase5-final-evaluation.md) · [Top-50 queue compared with random by step](docs/assets/queue-vs-random.png)
+S2 LightGBM also had a positive paired AP interval against the untuned S2 Random Forest on the same feature contract. The report includes both primary contrasts, the descriptive S1 refit contrast and the results for all four arms. The queue counts known illicit hits across all eligible rows. Unknown outcomes leave overall queue precision unobserved. [Final test tables and paired intervals](docs/experiments/phase5-final-evaluation.md)
+
+![Known illicit top-50 hits by test step for all four arms, with the uniform random expectation.](docs/assets/queue-vs-random.png)
 
 ## Where the test gain weakened
 
@@ -93,7 +95,7 @@ Run the local Docker or FastAPI demo with the frozen legacy S1 model. Swagger UI
 
 ## Dataset and repository
 
-The original Elliptic release describes Bitcoin transactions and their observed funding edges. Known illicit and licit labels enter supervised metrics. Unlabelled transactions can provide graph context and enter the review queue. Keep the CSVs, fitted models, transaction-level scores and MLflow stores in ignored local directories. The dataset licence is **CC BY-NC-ND 4.0**, independent of any licence chosen for the code. [Dataset guide and licence](data/README.md#licence-and-provenance)
+The original Elliptic release describes Bitcoin transactions and their observed funding edges. Known illicit and licit labels enter supervised metrics. Unlabelled transactions can provide graph context and enter the review queue. Keep the CSVs, fitted models, transaction-level scores and MLflow stores in ignored local directories. The code is licensed under **MIT**. The dataset retains its separate **CC BY-NC-ND 4.0** licence. [Code licence](LICENSE) · [Dataset guide and licence](data/README.md#licence-and-provenance)
 
 | Path | Contents |
 | --- | --- |
