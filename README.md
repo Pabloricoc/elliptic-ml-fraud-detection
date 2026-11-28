@@ -97,7 +97,7 @@ The S2 v2 scorer combines the saved members' probabilities and ranks all eligibl
 
 ### Serve the model
 
-Run the local Docker or FastAPI demo with the frozen legacy S1 model. Swagger UI exposes `GET /health` and `POST /v1/score` at `http://127.0.0.1:8000/docs`. [Serving guide and synthetic request](docs/serving.md)
+Run the local Docker or FastAPI service. `POST /v1/score` serves the legacy S1 model at confirmation. The optional `POST /v2/triage` ranks one completed step with the S2 ensemble and returns the review queue with SHAP contributions, conditional on A1. Swagger UI is at `http://127.0.0.1:8000/docs`. [Serving guide](docs/serving.md) · [S2 triage endpoint](docs/serving.md#rank-a-completed-step-with-s2)
 
 ## Dataset and repository
 
