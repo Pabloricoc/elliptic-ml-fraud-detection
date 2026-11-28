@@ -79,6 +79,43 @@ The request describes one complete step. Each transaction carries its decimal ID
 
 An API test checks that `/v2/triage` reproduces the scores, ranks, threshold flags, base values and SHAP contributions of `elliptic-score` on the same synthetic step. Use the API for a step you are authorised to score. Never send holdout steps to reproduce published results, because the test ledger allows no further holdout access.
 
+## Operate and observe
+
+| Endpoint or header | Purpose |
+| --- | --- |
+| `GET /health` | Liveness and the loaded model fingerprints. Docker's health check uses it. |
+| `GET /ready` | Readiness of each scenario: `s1_score` and `s2_triage`. |
+| `GET /metrics` | Prometheus text exposition (hidden from the OpenAPI schema). |
+| `X-Request-ID` | Echoed on every response. A plain caller value of up to 64 characters is kept. Otherwise the service generates one. |
+
+| Metric | Labels | Meaning |
+| --- | --- | --- |
+| `elliptic_http_requests_total` | `route`, `method`, `status` | Requests by route template. Raw paths and payloads are never labels. |
+| `elliptic_http_request_duration_seconds` | `route`, `method` | Latency histogram (5 ms to 30 s buckets). |
+| `elliptic_model_scores` | `endpoint` | Distribution of returned illicit-class scores. A shift here is the first label-free operating signal. Read it with the [drift report](experiments/drift-monitoring.md), whose development calibration shows the score is not a reliable drift alarm on its own. |
+| `elliptic_transactions_scored_total` | `endpoint` | Transactions scored, including every transaction in each triage step. |
+| `elliptic_model_info` | `scenario`, `model_sha256` | Value 1 for each frozen model loaded at startup. |
+
+Each request writes one JSON line to standard output with the event, request ID, method, route template, status and duration. Startup writes the loaded model fingerprints. Logs never contain transaction IDs, feature values or request bodies. A test checks this.
+
+### Measured performance
+
+`scripts/load_test.py` sends random synthetic payloads to a running service: a 64-node funding graph for `/v1/score` and a 5,000-transaction step with 165 random values each (about 9 MB of JSON) for `/v2/triage`. No Elliptic record is sent. The run below served the frozen legacy S1 model and the five-seed S2 ensemble natively with one Uvicorn worker on Windows 11, Python 3.12.14 and an Intel Core i7-1165G7 (4 cores, 8 threads). Numbers on other hardware or in Docker will differ.
+
+| Endpoint | Concurrency | Requests | p50 | p95 | p99 | Throughput | Errors |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `/v1/score` | 1 | 500 | 11.4 ms | 32.3 ms | 36.2 ms | 65.8 req/s | 0 |
+| `/v1/score` | 8 | 2,000 | 73.7 ms | 112.8 ms | 171.6 ms | 101.3 req/s | 0 |
+| `/v2/triage` (5,000 tx) | 1 | 10 | 3.57 s | 3.73 s | 3.74 s | 0.28 steps/s | 0 |
+| `/v2/triage` (5,000 tx) | 2 | 30 | 5.78 s | 6.71 s | 7.23 s | 0.34 steps/s | 0 |
+
+S1 scoring takes about 11 ms per request. With eight concurrent clients a single worker reaches about 100 requests per second, and the extra latency is queueing. S2 triage takes about 3.6 s for a full 5,000-transaction step. That covers JSON validation of 825,000 values, the per-step graph features, five LightGBM members and SHAP for the 50 queued rows. The queue is built once per completed step, so this is ample for end-of-step batch use. Real-time S1 traffic would scale with more Uvicorn workers or replicas.
+
+```sh
+python scripts/load_test.py --url http://127.0.0.1:8000 --output load-test.json
+python scripts/load_test.py --score-requests 500 --concurrency 1 --triage-requests 10 --triage-concurrency 1
+```
+
 ## Verify the container
 
 With the project installed locally, run `python scripts/smoke_container.py elliptic-fraud:local` after building the image. The script creates a temporary synthetic model, mounts it read-only, waits for Docker to report the service healthy and compares an HTTP score to the same pipeline on the host. It removes the test container after a successful check or a failed startup.

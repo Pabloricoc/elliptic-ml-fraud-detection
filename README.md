@@ -7,7 +7,9 @@
 
 Elliptic ML Fraud Detection compares Bitcoin transaction scoring **at confirmation (S1)** with **batch triage at the end of a step (S2)**. S1 uses observed incoming ancestry. S2 adds completed-step graph features and the release's anonymous variables.
 
-> **S2 is batch-only and conditional on A1**, the unverified assumption that the anonymous values are available by step close. **The API serves the legacy S1 XGBoost.** The evaluated S1 alternatives failed to beat the legacy model. [S1 model-selection result](docs/experiments/phase4-tuning.md#reduced-budget-decisions) · [Registered test result](docs/experiments/phase5-final-evaluation.md)
+> **S2 is batch-only and conditional on A1**, the unverified assumption that the anonymous values are available by step close. It is served as end-of-step triage (`/v2/triage`), never as a real-time score. **The real-time endpoint serves the legacy S1 XGBoost**, because the evaluated S1 alternatives failed to beat it. [S1 model-selection result](docs/experiments/phase4-tuning.md#reduced-budget-decisions) · [Registered test result](docs/experiments/phase5-final-evaluation.md)
+
+**Read the whole story:** [Technical report](docs/technical-report.md) · [Model card](docs/model-card.md)
 
 ## One pre-registered test evaluation
 
@@ -97,7 +99,7 @@ The S2 v2 scorer combines the saved members' probabilities and ranks all eligibl
 
 ### Serve the model
 
-Run the local Docker or FastAPI service. `POST /v1/score` serves the legacy S1 model at confirmation. The optional `POST /v2/triage` ranks one completed step with the S2 ensemble and returns the review queue with SHAP contributions, conditional on A1. Swagger UI is at `http://127.0.0.1:8000/docs`. [Serving guide](docs/serving.md) · [S2 triage endpoint](docs/serving.md#rank-a-completed-step-with-s2)
+Run the local Docker or FastAPI service. `POST /v1/score` serves the legacy S1 model at confirmation. The optional `POST /v2/triage` ranks one completed step with the S2 ensemble and returns the review queue with SHAP contributions, conditional on A1. Swagger UI is at `http://127.0.0.1:8000/docs`. The service exposes Prometheus metrics at `/metrics`, a readiness probe at `/ready`, and JSON request logs with an `X-Request-ID`. The logs never contain transaction data. On a 4-core laptop CPU, S1 scoring takes about 11 ms per request. S2 triage of a 5,000-transaction step takes about 3.6 s. [Serving guide](docs/serving.md) · [S2 triage endpoint](docs/serving.md#rank-a-completed-step-with-s2) · [Measured performance](docs/serving.md#measured-performance)
 
 ## Dataset and repository
 
