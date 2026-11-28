@@ -8,7 +8,6 @@ from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
 
-import pandas as pd
 import xgboost
 
 from .explanations import explain_scores, explain_seed_average, plot_importance
@@ -20,7 +19,7 @@ from .inference import (
     predict_scores,
 )
 from .ingestion import load_scoring_graph
-from .model_evaluation import rank_transactions
+from .model_evaluation import ranked_batch_scores as ranked_batch_scores
 from .model_features import build_feature_set, scoring_features
 from .runs import (
     file_digest,
@@ -31,16 +30,6 @@ from .runs import (
     write_json,
 )
 from .schema import EDGES_FILE, FEATURES_FILE, TIME_STEPS, DatasetError
-
-
-def ranked_batch_scores(
-    steps: pd.Series, scores: pd.Series, seed: int, budget: int, threshold: float
-) -> pd.DataFrame:
-    """Apply the batch policy to scores already computed for a window."""
-    ranked = rank_transactions(steps, scores, seed)
-    ranked["above_threshold"] = ranked["risk_score"].ge(threshold)
-    ranked["in_review_queue"] = ranked["review_rank"].le(budget)
-    return ranked
 
 
 def score_batch(
