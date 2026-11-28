@@ -1,19 +1,37 @@
-# First GitHub release
+# Release v1.0.0
 
-`v1.0.0` is the proposed first GitHub release of the completed portfolio project. Tag the reviewed documentation and code together on `main` after GitHub Actions succeeds on that commit. The Python distribution is currently version `0.1.0` in [`pyproject.toml`](../pyproject.toml). A package release or version bump is a separate change.
+`v1.0.0` is the first GitHub release of the completed portfolio project. The tag marks the reviewed code and documentation on `main` after GitHub Actions succeeds on that commit. The Python distribution version in [`pyproject.toml`](../pyproject.toml) is `1.0.0`. GitHub supplies the tagged source archives. Fitted models, scores and data stay local, because the dataset licence (CC BY-NC-ND 4.0) restricts redistributing derived works. [Dataset licence and provenance](../data/README.md#licence-and-provenance)
 
-## Release candidate checklist
+## Release checklist
 
-- [ ] Merge the portfolio documentation PR after review and confirm the workflow passes on the merge commit.
-- [ ] Confirm the repository's code licensing terms before describing the source as open source. Dataset access and reuse terms are recorded separately. [Dataset licence and provenance](../data/README.md#licence-and-provenance)
-- [ ] Create the `v1.0.0` tag at the verified commit and publish a GitHub release with the notes below. GitHub supplies the tagged source archives. Model and data artifacts stay local. [GitHub releases](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases)
+- [x] Code licensed under MIT. Dataset terms are recorded separately.
+- [x] Registered test evaluation, drift replay and model card published.
+- [ ] CI passes on the merge commit of this release preparation.
+- [ ] Tag `v1.0.0` at that commit and publish the release notes below.
 
-## Draft release notes
+## Release notes
 
 **Elliptic ML Fraud Detection v1.0.0**
 
-The initial project release covers schema validation and EDA for the original Elliptic graph, chronological model selection, batch scoring with SHAP and MLflow, and a FastAPI demonstration packaged for Docker. It includes cross-platform tests and a synthetic API smoke test in GitHub Actions.
+This release ranks Bitcoin transactions for anti-money-laundering review on the Elliptic graph. It asks what the information is worth, and when it becomes available. It separates confirmation-time scoring (S1) from end-of-step batch triage (S2). Every S2 result is conditional on A1, the unverified assumption that the release's anonymous values are known when the step closes.
 
-In the recorded test window, the selected XGBoost model achieved **0.0882 average precision** on labelled transactions. The fixed-budget queue captured **5 of 636 known illicit cases**. These figures describe the documented historical split. The released graph has partial label coverage, and the service targets local demonstration. [Evaluation protocol and results](evaluation.md#recorded-local-result)
+Results on the held-out steps 40–49 come from one pre-registered evaluation:
 
-Start with the [README](../README.md#reproduce-the-pipeline) to reproduce the experiment and the [serving guide](serving.md) to run the local API.
+| | S1 legacy XGBoost | S2 LightGBM, five seeds |
+| --- | ---: | ---: |
+| Mean AP per step (95% CI) | 0.117 (0.062–0.172) | **0.446** (0.241–0.662) |
+| Known illicit found by 50 reviews per step (of 636) | 5 | **98**, 15× random |
+| ROC-AUC on known labels | 0.63 | 0.93 |
+
+S2 LightGBM beat the untuned S2 Random Forest by +0.043 mean step AP (95% CI 0.008 to 0.086). No S1 alternative beat the legacy model. Performance collapsed after step 43 (S2 AP 0.881 in steps 40–42 against 0.259 in steps 43–49), and a pre-registered label-free drift detector raised no alarm. Both are reported as limitations. [Final evaluation](experiments/phase5-final-evaluation.md) · [Drift report](experiments/drift-monitoring.md)
+
+What the release contains:
+
+- **Evaluation:** walk-forward development folds, a feature-tier ablation, a bounded Optuna search, a pre-registration and a holdout access ledger.
+- **Serving:** `POST /v1/score` (S1, per transaction) and `POST /v2/triage` (S2, one completed step, with SHAP for the review queue) in a read-only Docker image.
+- **Operations:** Prometheus metrics, JSON request logs with request IDs, `/ready`, and measured latency of about 11 ms per S1 request and 3.6 s per 5,000-transaction S2 step on a 4-core laptop CPU.
+- **Documentation:** [technical report](technical-report.md), [model card](model-card.md), [evaluation protocol](evaluation.md), [serving guide](serving.md).
+
+Known issue: `elliptic-track` imports S1 batch summaries into MLflow but not S2 ensemble summaries, whose reconstruction field has a different name.
+
+Start with the [README](../README.md#reproduce-the-pipeline).
