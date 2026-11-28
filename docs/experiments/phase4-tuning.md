@@ -139,7 +139,7 @@ The replay produced **18 fixed configurations** and **72 verified fold reports**
 The fixed reference is the Phase 3 default Random Forest with AP 0.924275, labelled P@50 of 0.864000 and mean cutoff ties of 2.85. A five-seed arm must also pass the paired rule against its own single-seed fit. All the replayed arms meet the absolute tie gate of at most five cutoff ties in at least 18 of 20 validation steps.
 
 | Replayed S2 arm | Step AP | Δ AP vs RF ± paired SE | Positive folds | Labelled P@50 | Mean ties | Steps with ≤5 ties | Decision |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | 169 · LightGBM (`7de439deb5`) | 0.933108 | +0.008833 ± 0.003692 | 3/4 | 0.874000 | 1.15 | 20/20 | Passes RF gate |
 | 169 · LightGBM · 5 seeds (`c9a07751a8`) | 0.935226 | +0.010951 ± 0.003261 | 4/4 | 0.877000 | 1.00 | 20/20 | Passes RF and parent gates |
 | 169 · XGBoost (`e746f733fc`) | 0.937529 | +0.013255 ± 0.004803 | 4/4 | 0.879000 | 7.55 | 18/20 | Fails RF tie comparison |
@@ -154,4 +154,4 @@ The two LightGBM seed averages improve on their parents by +0.002118 ± 0.001792
 - **S2, conditional on A1.** Five-seed LightGBM with `T1b+T2+T3` (169 columns, `c9a07751a8`). Both LightGBM averages clear the fixed RF precision and tie floors. The paired AP difference for 169 minus 543 columns is −0.001468 ± 0.002229 SE, so the 169-column arm takes precedence. The best 543-column arm is within one paired SE and stays outside the shortlist.
 - **S1 reference.** Legacy T0 XGBoost (AP 0.217357 in development). The bounded S1 attempts did not clear the absolute tie requirement. The legacy model remains the API model.
 
-**Embargo limitation.** The two-step embargo was measured at the reduced 300-round budget. The 543-column LightGBM average fell from 0.936363 to 0.906561 AP and kept 20/20 steps within the tie cap. The 169-column LightGBM average proposed here has no matched g=2 result at the reviewed ceiling. The observed sensitivity limits conclusions about robustness to a longer information gap.
+**Embargo limitation.** At the reduced 300-round budget, the 543-column LightGBM average fell from 0.936363 to 0.906561 AP with the two-step embargo and kept 20/20 steps within the tie cap. The matched 169-column sensitivity at the reviewed ceiling was measured later for pre-registration and is documented with the final evaluation. [Registered limitations](phase5-final-evaluation.md#interpretation-and-limitations)

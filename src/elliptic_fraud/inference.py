@@ -1,6 +1,7 @@
 """Load a frozen scoring pipeline and apply its positive-class decision rule."""
 
 import hashlib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from sklearn.pipeline import Pipeline
 from xgboost import XGBClassifier
 
 from .model_features import FEATURE_AUDIT, FeatureSet, get_feature_set
+from .runs import file_digest, read_json, snapshot_digest
 from .schema import DatasetError
 
 
@@ -23,6 +25,18 @@ class FrozenModel:
     sha256: str
     threshold: float
     feature_set: FeatureSet | None = None
+
+
+@dataclass(frozen=True)
+class FrozenSeedAverage:
+    """Ordered members and the verified contract of a version 2 batch ensemble."""
+
+    members: tuple[FrozenModel, ...]
+    seeds: tuple[int, ...]
+    name: str
+    sha256: str
+    threshold: float
+    feature_set: FeatureSet
 
 
 def _version_two_contract(manifest: dict) -> FeatureSet:
@@ -105,3 +119,77 @@ def predict_scores(model: Pipeline, features: pd.DataFrame) -> pd.Series:
     if not np.isfinite(scores).all() or not scores.between(0, 1).all():
         raise DatasetError("Model returned an invalid positive-class score.")
     return scores
+
+
+def mean_member_scores(
+    members: Sequence[FrozenModel], features: pd.DataFrame
+) -> pd.Series:
+    """Average positive-class probabilities in frozen seed order."""
+    scores = (
+        predict_scores(member.pipeline, features).astype("float64")
+        for member in members
+    )
+    return sum(scores) / len(members)
+
+
+def load_seed_average(model_run: Path, manifest: dict) -> FrozenSeedAverage:
+    """Verify the ensemble descriptor and each ordered LightGBM member."""
+    if (
+        manifest.get("schema_version") != 2
+        or manifest.get("model_family") != "lightgbm"
+        or manifest.get("aggregation") != "mean_probability"
+    ):
+        raise DatasetError("Unsupported batch ensemble manifest.")
+    contract = _version_two_contract(manifest)
+    params = manifest["params"]
+    seeds, rounds = params.get("seeds"), params.get("rounds")
+    member_hashes = manifest.get("members")
+    manifest_hashes = manifest.get("member_manifest_sha256")
+    threshold = manifest.get("threshold")
+    if (
+        contract.scenario != "S2"
+        or not isinstance(seeds, list)
+        or not seeds
+        or any(type(seed) is not int for seed in seeds)
+        or len(set(seeds)) != len(seeds)
+        or type(rounds) is not int
+        or rounds < 1
+        or not isinstance(member_hashes, list)
+        or not isinstance(manifest_hashes, list)
+        or len(seeds) != len(member_hashes)
+        or len(seeds) != len(manifest_hashes)
+        or type(threshold) not in (int, float)
+        or not 0 <= threshold <= 1
+    ):
+        raise DatasetError(
+            "Invalid member list, rounds or threshold in ensemble manifest."
+        )
+    digest = snapshot_digest({"members": member_hashes})
+    if digest != manifest.get("model_sha256"):
+        raise DatasetError("The ensemble member digests do not match its manifest.")
+
+    members = []
+    for seed, expected_model, expected_manifest in zip(
+        seeds, member_hashes, manifest_hashes, strict=True
+    ):
+        root = model_run / f"seed-{seed}"
+        path = root / "manifest.json"
+        if file_digest(path) != expected_manifest:
+            raise DatasetError("A LightGBM member manifest changed.")
+        metadata = read_json(path)
+        member_params = metadata.get("params", {})
+        if (
+            metadata.get("seed") != seed
+            or not isinstance(member_params, dict)
+            or member_params.get("random_state") != seed
+            or member_params.get("n_estimators") != rounds
+            or metadata.get("feature_set") != manifest["feature_set"]
+            or metadata.get("model_family") != "lightgbm"
+            or metadata.get("model_sha256") != expected_model
+            or metadata.get("threshold") != threshold
+        ):
+            raise DatasetError("A frozen LightGBM member has the wrong contract.")
+        members.append(load_frozen_model(root, metadata))
+    return FrozenSeedAverage(
+        tuple(members), tuple(seeds), "lightgbm", digest, float(threshold), contract
+    )

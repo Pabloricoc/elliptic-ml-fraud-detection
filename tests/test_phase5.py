@@ -1,7 +1,9 @@
 from pathlib import Path
+from shutil import copyfile
 from statistics import mean
 
 import numpy as np
+import pandas as pd
 import pytest
 from xgboost import XGBClassifier
 
@@ -21,7 +23,8 @@ from elliptic_fraud.phase5_models import (
 )
 from elliptic_fraud.phase5_report import paired_contrasts, step_draws
 from elliptic_fraud.runs import file_digest, read_json
-from elliptic_fraud.schema import DatasetError
+from elliptic_fraud.schema import EDGES_FILE, FEATURES_FILE, DatasetError
+from elliptic_fraud.scoring import main as score_main
 from elliptic_fraud.train import BOOST_PARAMS
 
 
@@ -48,7 +51,7 @@ def test_paired_steps_preserve_missing_values_and_registered_directions() -> Non
 
 @pytest.mark.parametrize("periods", [tuple(range(1, 50))], indirect=True)
 def test_frozen_four_arm_evaluation_publishes_outputs_and_rejects_retry(
-    model_input: Path, tmp_path: Path
+    model_input: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     directory = tmp_path / "development"
     export_development(model_input, directory)
@@ -86,6 +89,51 @@ def test_frozen_four_arm_evaluation_publishes_outputs_and_rejects_retry(
     assert (result / "s2_lgbm" / "review_queue.csv").is_file()
     with pytest.raises(DatasetError, match="attempt already exists"):
         phase5.evaluate_once(root, model_input, freeze, arms, freeze_sha=sha)
+
+    # The same synthetic ensemble works via the batch CLI with label-free inputs.
+    batch_inputs = tmp_path / "label-free"
+    batch_inputs.mkdir()
+    for name in (FEATURES_FILE, EDGES_FILE):
+        copyfile(model_input / name, batch_inputs / name)
+    model = frozen / "s2_lgbm"
+    output = tmp_path / "batch"
+    arguments = [
+        "--model-run",
+        str(model),
+        "--data-dir",
+        str(batch_inputs),
+        "--output-dir",
+        str(output),
+    ]
+    assert score_main(arguments) == 1
+    assert "Specify both step bounds" in capsys.readouterr().err
+    explicit = [*arguments, "--first-step", "40", "--last-step", "49"]
+    assert score_main(explicit) == 0
+    (batch,) = output.iterdir()
+    summary = read_json(batch / "summary.json")
+    assert summary["availability_assumption"] == "conditional on A1"
+    assert summary["member_seeds"] == [42, 43, 44, 45, 46]
+    assert summary["explanation_units"] == "log-odds"
+    assert summary["explanation_target"] == "mean_member_log_odds"
+    assert summary["max_mean_log_odds_reconstruction_error"] < 2e-6
+    assert (batch / "scores.csv").read_bytes() == (
+        result / "s2_lgbm" / "scores.csv"
+    ).read_bytes()
+    queue = pd.read_csv(batch / "review_queue.csv", dtype={"tx_id": "string"})
+    ranked = pd.read_csv(
+        result / "s2_lgbm" / "review_queue.csv", dtype={"tx_id": "string"}
+    )
+    pd.testing.assert_frame_equal(queue[ranked.columns], ranked)
+    assert "base_log_odds" in queue
+    assert set(summary["mean_abs_shap"]) == set(summary["features"])
+    assert all(f"shap_{feature}" in queue for feature in summary["features"])
+    assert (batch / "shap_importance.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+    member = model / "seed-42" / "manifest.json"
+    member.write_bytes(member.read_bytes() + b"\n")
+    assert score_main(explicit) == 1
+    assert "member manifest changed" in capsys.readouterr().err
+    assert list(output.iterdir()) == [batch]
 
 
 def test_holdout_ingestion_failure_preserves_attempt_and_prevents_retry(

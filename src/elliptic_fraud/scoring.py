@@ -11,8 +11,14 @@ from pathlib import Path
 import pandas as pd
 import xgboost
 
-from .explanations import explain_scores, plot_importance
-from .inference import load_frozen_model, predict_scores
+from .explanations import explain_scores, explain_seed_average, plot_importance
+from .inference import (
+    FrozenSeedAverage,
+    load_frozen_model,
+    load_seed_average,
+    mean_member_scores,
+    predict_scores,
+)
 from .ingestion import load_scoring_graph
 from .model_evaluation import rank_transactions
 from .model_features import build_feature_set, scoring_features
@@ -45,7 +51,7 @@ def score_batch(
     first_step: int | None = None,
     last_step: int | None = None,
 ) -> Path:
-    """Score all eligible nodes, rank by step, and explain their positive-class scores."""
+    """Score complete steps and write a private capacity-limited review queue."""
     if any(
         output_dir.resolve().is_relative_to(p.resolve()) for p in (data_dir, model_run)
     ):
@@ -56,11 +62,16 @@ def score_batch(
     paths = [data_dir / FEATURES_FILE, data_dir / EDGES_FILE]
     before = file_state([manifest_path, *paths])
     manifest = read_json(manifest_path)
+    ensemble = (
+        load_seed_average(model_run, manifest) if "aggregation" in manifest else None
+    )
+    if ensemble is not None and (first_step is None or last_step is None):
+        raise DatasetError("Specify both step bounds for the S2 ensemble batch.")
     try:
         start, end = manifest["windows_inclusive"]["test"]
         budget, seed = (
             manifest["review_budget_per_step"],
-            manifest["seed"],
+            manifest["seed"] if ensemble is None else ensemble.seeds[0],
         )
     except (KeyError, ValueError, TypeError) as exc:
         raise DatasetError(
@@ -78,8 +89,8 @@ def score_batch(
         raise DatasetError("Choose an inclusive scoring window from 1 to 49.")
     if type(budget) is not int or budget < 1 or type(seed) is not int:
         raise DatasetError("Invalid review budget or seed in the training manifest.")
-    frozen = load_frozen_model(model_run, manifest)
-    model, threshold = frozen.pipeline, frozen.threshold
+    frozen = ensemble or load_frozen_model(model_run, manifest)
+    threshold = frozen.threshold
     feature_set = frozen.feature_set
     if feature_set is None:
         graph = load_scoring_graph(data_dir)
@@ -91,18 +102,13 @@ def score_batch(
     training_manifest_hash = file_digest(manifest_path)
     if before != file_state([manifest_path, *paths]):
         raise DatasetError("An input changed during batch ingestion.")
-    scores = predict_scores(model, features).astype("float64")
-    ranked = ranked_batch_scores(steps, scores, seed, budget, threshold)
-
-    contributions, base, residual = explain_scores(model, features, scores)
-    units = "probability" if base.name == "base_probability" else "log-odds"
-    importance = contributions.abs().mean().sort_values(ascending=False)
-    queue = (
-        ranked.loc[ranked["in_review_queue"]]
-        .join(features)
-        .join(base)
-        .join(contributions.add_prefix("shap_"))
+    scores = (
+        mean_member_scores(frozen.members, features)
+        if isinstance(frozen, FrozenSeedAverage)
+        else predict_scores(frozen.pipeline, features).astype("float64")
     )
+    ranked = ranked_batch_scores(steps, scores, seed, budget, threshold)
+    queue = ranked.loc[ranked["in_review_queue"]]
     summary = {
         "created_utc": datetime.now(UTC).isoformat(),
         "model": frozen.name,
@@ -136,9 +142,6 @@ def score_batch(
                 "xgboost": xgboost.__version__,
             },
         },
-        "explanation_units": units,
-        "mean_abs_shap": importance.to_dict(),
-        "max_score_reconstruction_error": residual,
     }
     if feature_set is not None:
         summary["feature_set"] = feature_set.manifest()
@@ -146,15 +149,37 @@ def score_batch(
             summary["availability_assumption"] = "conditional on A1"
     if frozen.name == "lightgbm":
         summary["environment"]["packages"]["lightgbm"] = version("lightgbm")
+    if isinstance(frozen, FrozenSeedAverage):
+        contributions, base, residual = explain_seed_average(
+            tuple(member.pipeline for member in frozen.members), features
+        )
+        summary.update(
+            aggregation="mean_probability",
+            member_seeds=frozen.seeds,
+            explanation_target="mean_member_log_odds",
+            max_mean_log_odds_reconstruction_error=residual,
+        )
+    else:
+        contributions, base, residual = explain_scores(
+            frozen.pipeline, features, scores
+        )
+        summary["max_score_reconstruction_error"] = residual
+    units = "probability" if base.name == "base_probability" else "log-odds"
+    importance = contributions.abs().mean().sort_values(ascending=False)
+    queue = queue.join(features).join(base).join(contributions.add_prefix("shap_"))
+    summary.update(explanation_units=units, mean_abs_shap=importance.to_dict())
     with new_run(output_dir, "score") as (staging, destination):
         ranked.to_csv(staging / "scores.csv")
         queue.to_csv(staging / "review_queue.csv")
         write_json(staging / "summary.json", summary)
         plot_path = staging / "shap_importance.png"
+        plot_values = (
+            importance.head(15) if isinstance(frozen, FrozenSeedAverage) else importance
+        )
         if units == "probability":
-            plot_importance(importance, plot_path, units=units)
+            plot_importance(plot_values, plot_path, units=units)
         else:
-            plot_importance(importance, plot_path)
+            plot_importance(plot_values, plot_path)
     return destination
 
 

@@ -1,22 +1,27 @@
-# Portfolio figure provenance
+# Figure provenance
 
-The banner is an original SVG. Its nodes and edges illustrate a funding graph conceptually. The local Python badge records the versions supported by the package and checked in CI.
-
-| Figure | Aggregate source |
-| --- | --- |
-| `temporal-coverage.png` | `time_steps.csv` from the full-data audit, with the split ranges from the training report. |
-| `review-queue.png` | `test_by_step.csv` from the selected model's final-window evaluation. The bars show the known illicit, known licit and unlabelled selections for each step. |
-| `shap-importance.png` | Mean absolute feature contributions in `summary.json` from the batch replay of the frozen XGBoost model. |
-| `fastapi-openapi.png` | Swagger UI captured from the locally running API. The screenshot shows the public request contract. |
-
-The figures describe the full local Elliptic snapshot identified in the evaluation protocol. The PNGs contain aggregate statistics. The original CSVs, model artifact, score and review rows and MLflow store stay in local ignored directories. [Recorded evaluation](../evaluation.md#recorded-local-result) · [Recorded batch replay](../scoring.md#recorded-replay)
-
-## Rebuild the figures
-
-Create the audit, training and scoring outputs using the project commands. Substitute the three completed run directories below from the same dataset snapshot. Install the pinned development environment before running the script. [Reproduce the pipeline](../../README.md#reproduce-the-pipeline)
+Rebuild the Phase 7 figures from the repository root in the pinned development environment.
 
 ```sh
-python docs/assets/build_figures.py "artifacts/eda/eda-<run-id>" "artifacts/models/model-<run-id>" "artifacts/scores/score-<run-id>"
+python docs/assets/build_figures.py
 ```
 
-The script writes the three PNGs next to itself by default. Use `--output-dir` to preview regenerated plots elsewhere.
+The default command uses only the published development aggregate and the [registered test report](../experiments/phase5-final-evaluation.md). Use `--output-dir` to preview the PNGs in another directory.
+
+| Figure | Aggregate source and reading guide |
+| --- | --- |
+| `tier-ablation.png` | Phase 3 validation AP for the nominal tiers under both model families. Bars give the equally weighted mean across folds. Whiskers give descriptive 95% step-bootstrap intervals. |
+| `development-step-ap.png` | Per-step development AP for selected Phase 3 arms. Vertical lines mark fold boundaries. |
+| `test-step-ap.png` | Phase 5 per-step AP for the four frozen arms. Shading starts at step 43 and marks the registered descriptive split. |
+| `queue-vs-random.png` | Phase 5 known illicit top-50 hits for each arm and the shared uniform random expectation by step. |
+| `cutoff-ties.png` | Phase 5 top-50 tie mass for legacy, refit and S2 alternatives, before and after step 43. The vertical scale is logarithmic and the dashed horizontal line marks five ties. |
+
+The development source contains only the Phase 3 arm means and validation-step AP. Its header records the source aggregate and digest. For the ablation intervals, the script resamples five whole validation steps within each fold for each of 1,000 draws (seed 42), averages the defined AP values within each fold and weights the defined fold means equally. It uses the 2.5th and 97.5th percentiles. These are descriptive development intervals. The Phase 3 report gives fold SDs and paired SEs for its selection rule. [Phase 3 measurements](../experiments/phase3-ablation.md)
+
+To refresh the published development inputs using already completed Phase 3 aggregate and fold reports, run the following command. This reads saved aggregate JSON reports.
+
+```sh
+python docs/assets/build_figures.py --phase3-aggregate "artifacts/experiments/phase3-<hash>.json"
+```
+
+The original portfolio figures `temporal-coverage.png`, `review-queue.png` and `shap-importance.png` describe the earlier audit and legacy replay. The script accepts the three completed legacy aggregate directories to rebuild them. `fastapi-openapi.png` shows the local S1 request contract. The banner and Python badge are original SVGs. [Legacy batch replay](../scoring.md#recorded-replay) · [Serving contract](../serving.md)

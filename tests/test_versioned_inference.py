@@ -14,7 +14,7 @@ from xgboost import XGBClassifier
 
 from elliptic_fraud.api import create_app
 from elliptic_fraud.evaluate import evaluate_legacy
-from elliptic_fraud.explanations import explain_scores
+from elliptic_fraud.explanations import explain_scores, explain_seed_average
 from elliptic_fraud.inference import load_frozen_model, predict_scores
 from elliptic_fraud.ingestion import EllipticDataset, load_scoring_graph
 from elliptic_fraud.model_features import build_feature_set, get_feature_set
@@ -192,6 +192,60 @@ def test_lightgbm_shap_dispatches_by_fitted_estimator_type() -> None:
     assert base.name == "base_log_odds"
     assert contributions["a"].abs().max() > 0
     assert residual < 2e-6
+
+
+@pytest.fixture
+def lightgbm_seed_pair() -> tuple[tuple[Pipeline, Pipeline], pd.DataFrame]:
+    rng = np.random.default_rng(42)
+    features = pd.DataFrame(rng.normal(size=(120, 2)), columns=["a", "b"])
+    target = (features["a"] + 0.5 * features["b"] > 0.4).astype(int)
+
+    def train(seed: int) -> Pipeline:
+        member = LGBMClassifier(
+            objective="binary",
+            n_estimators=8,
+            num_leaves=4,
+            min_child_samples=4,
+            learning_rate=0.3,
+            subsample=0.55,
+            subsample_freq=1,
+            n_jobs=1,
+            random_state=seed,
+            verbosity=-1,
+        )
+        return Pipeline([("classifier", member)]).fit(features, target)
+
+    scoring = features.iloc[::5].copy()
+    return (train(42), train(43)), scoring
+
+
+def test_two_member_treeshap_reconstructs_mean_log_odds(
+    lightgbm_seed_pair: tuple[tuple[Pipeline, Pipeline], pd.DataFrame],
+) -> None:
+    members, features = lightgbm_seed_pair
+    contributions, base, residual = explain_seed_average(members, features)
+    assert base.name == "base_log_odds"
+    assert contributions.index.equals(features.index) and base.index.equals(
+        features.index
+    )
+    assert contributions.columns.equals(features.columns)
+
+    probabilities = [predict_scores(model, features) for model in members]
+    first, second = [
+        explain_scores(model, features, scores)
+        for model, scores in zip(members, probabilities, strict=True)
+    ]
+    np.testing.assert_allclose(contributions, (first[0] + second[0]) / 2)
+    np.testing.assert_allclose(base, (first[1] + second[1]) / 2)
+
+    margins = [model[-1].predict(features, raw_score=True) for model in members]
+    reconstructed = base.to_numpy() + contributions.to_numpy().sum(axis=1)
+    mean_margin = (margins[0] + margins[1]) / 2
+    np.testing.assert_allclose(reconstructed, mean_margin, atol=2e-6)
+    assert residual == pytest.approx(np.abs(reconstructed - mean_margin).max())
+    sigmoid_of_mean = np.exp(-np.logaddexp(0, -reconstructed))
+    mean_probability = (probabilities[0] + probabilities[1]) / 2
+    assert np.max(np.abs(sigmoid_of_mean - mean_probability)) > 1e-4
 
 
 def test_implicit_and_explicit_v1_load_the_same_frozen_model(

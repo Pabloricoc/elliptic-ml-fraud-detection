@@ -1,6 +1,22 @@
 # Temporal evaluation protocol
 
-The prediction unit is a transaction at its scoring time. This protocol fixes the windows, eligible predictors, selection criteria and queue budget for the first modelling experiment.
+The prediction unit is a transaction at its scoring time. S1 scores at confirmation with incoming ancestry. S2 prioritises a completed step in batch using an expanded feature contract conditional on A1. The original S1 experiment and the registered four-arm comparison use the same final window, steps 40–49.
+
+## Registered S1 and S2 result
+
+Development used expanding folds on steps 1–39, with feature-tier comparisons followed by tuning and the embargo check. The approved protocol froze all four arms, their F4 thresholds, the top-50 budget and the paired bootstrap before a single evaluation of the shortlist on steps 40–49. The ledger records this access alongside prior exposure. [Development ablation](experiments/phase3-ablation.md) · [Tuning](experiments/phase4-tuning.md) · [Pre-registration](experiments/preregistration.md) · [Holdout ledger](experiments/test-ledger.md)
+
+On test, mean step AP was 0.116532 for legacy S1, 0.115198 for the descriptive S1 refit, 0.402582 for S2 Random Forest and 0.445772 for S2 LightGBM. The paired S2 LightGBM advantage was positive versus the S2 RF and legacy S1 on these ten steps. Its capacity-50 queue recovered 98 known illicit cases versus 6.525561 expected uniformly at random. The legacy queue recovered five. The API retains the legacy S1 model after the negative S1 development and refit results. [Final measures and paired intervals](experiments/phase5-final-evaluation.md) · [Serving contract](serving.md)
+
+**S2 is end-of-step batch triage, conditional on A1.** A1 assumes the anonymous variables and supplied aggregates use only information available by step close. Their actual availability remains unverified. S2 LightGBM's mean step AP fell from 0.880567 in test steps 40–42 to 0.259432 in steps 43–49. In development, the matched two-step embargo lowered AP from 0.935226 to 0.904803. The split is descriptive and the embargo illustrates sensitivity to training-data recency. Unknown label maturity, the retrospective subgraph and prior test exposure constrain generalisation. [Final limitations](experiments/phase5-final-evaluation.md#interpretation-and-limitations) · [Feature contracts](feature-sets.md)
+
+### Why phase 6 is outside scope
+
+- **Phase 3 development.** With the same Random Forest family and folds, the structure-only S2 tier T1b reached 0.213919 mean step AP. The anonymous local tier T2 reached 0.919372. Adding T1b to T2 changed AP to 0.919302. Extended S1 ancestry T1 also failed to improve on T0. The major measured signal came from access to the supplied variables. [Phase 3 ablation](experiments/phase3-ablation.md)
+- **Phase 4 development.** The eligible LightGBM with 543 columns and extra neighbour aggregation was within one paired SE of the 169-column version. The corrected decision preferred the smaller feature set. [Phase 4 shortlist](experiments/phase4-tuning.md#proposed-phase-5-shortlist)
+- **Phase 5 test.** The 169-column model retained an advantage over the S1 baseline. The descriptive S1 refit shares its 1–39 training horizon, so the gap persists with that horizon matched. The contrast still includes differences in features and model family. [Phase 5 paired contrasts](experiments/phase5-final-evaluation.md#paired-contrasts-for-mean-step-ap)
+
+These results support closing the registered comparison with the tabular models. Investing in a GNN would target incremental signal beyond the structure features tested here. The anonymous variables can themselves encode graph information, and this ablation leaves the performance of a GNN unmeasured.
 
 ## Phase 1 handoff
 
@@ -50,7 +66,7 @@ Train and compare models only on steps **1–39**. Use four expanding folds with
 - **Ties** use the existing deterministic hash order for both rankings. For Q-all, count scores strictly above the cutoff, the full tie group at the cutoff and how many of the tied transactions fit in the queue. A tie spans the cutoff when at least one transaction with the same cutoff score remains outside the queue. Undefined values are stored as JSON `null`.
 - **Uncertainty** uses 1,000 whole-step bootstrap draws with seed 42. Resample steps with replacement and recompute the macro mean for AP and Q-lab precision. Report the 2.5th and 97.5th percentiles and the number of draws where the metric is defined. These descriptive intervals treat steps as exchangeable and do not model temporal dependence. Compare candidates using paired differences on shared folds. Report pooled AP on steps 40–42 and 43–49 separately as a descriptive diagnostic when the window spans both.
 
-The development baseline fits fresh models using T0 confirmation-time ancestry and the original logistic regression and XGBoost configurations. The fixed 0.5 threshold in fold reports is descriptive. The frozen legacy model retains its original validation-selected threshold for the re-measurement. The API scenario (S1) is restricted to ancestry tiers T0/T1. A1 applies only to end-of-step batch triage (S2), whose future results will be labelled conditional on A1.
+The development baseline fits fresh models using T0 confirmation-time ancestry and the original logistic regression and XGBoost configurations. The fixed 0.5 threshold in fold reports is descriptive. The frozen legacy model retains its original validation-selected threshold. S1 is restricted to ancestry tiers T0/T1. All S2 results are conditional on A1.
 
 See the [versioned feature and inference contracts](feature-sets.md) for the tiers, source column boundaries, and batch explanation units.
 
@@ -58,7 +74,7 @@ Phases 3 and 4 read only the verified development export at `data/processed/deve
 
 The development cache contains steps 1–39 only. Its key includes the dataset fingerprint, T0 version and the code for ingestion, validation, schema and feature construction. From a clean Git checkout, run `elliptic-baseline-folds --snapshot-sha <sha256>` against an existing compatible cache. Add `--embargo 2` for the sensitivity check. The command records the Git revision and reuses fold reports and MLflow runs only when the experiment configuration, implementation digest and numerical environment match.
 
-Fold reports are written under `artifacts/experiments/<config-hash>/` and logged to a separate local MLflow store under `artifacts/experiments/tracking/`. An authorised holdout replay publishes its aggregate-only `evaluation.json` in a new directory under `artifacts/evaluations/` before attempting optional cache creation. If the cache write fails, the published report remains available. Record each authorised holdout access in the [test access ledger](experiments/test-ledger.md). Follow the [pre-registration template](experiments/preregistration.md) before final evaluation.
+Development fold reports are written under `artifacts/experiments/<config-hash>/` and logged to the local MLflow store under `artifacts/experiments/tracking/`. The registered Phase 5 run published a separate aggregate result and a single-use access receipt in `artifacts/experiments/phase5-final/`. Historical legacy re-measurements write their aggregates under `artifacts/evaluations/`. Additional test access requires owner approval. [Approved protocol](experiments/preregistration.md) · [Access ledger](experiments/test-ledger.md)
 
 ## Recorded local result
 
