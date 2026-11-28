@@ -32,6 +32,12 @@ S2 LightGBM also had a positive paired AP interval against the untuned S2 Random
 
 ![Per-step test AP for all four frozen arms, with steps 43–49 shaded to show the later period.](docs/assets/test-step-ap.png)
 
+## Monitoring without labels
+
+Labels arrive late in fraud work, so a deployed queue needs a drift signal that works without them. A population-stability detector compares each completed step with development steps 30–39. Its alarm limits came from development steps 20–39 and were pre-registered before steps 40–49 were read. **It raised no alarm in steps 40–49, including after step 43.** The predictors stayed within normal development variation while the known illicit share collapsed. This points to a shift in the illicit share (prior shift) that predictor drift cannot see. The negative result stands as registered. [Drift report](docs/experiments/drift-monitoring.md) · [Pre-registration](docs/experiments/drift-preregistration.md)
+
+![Median predictor PSI and top-feature median PSI by test step stayed below their frozen limits, while known illicit prevalence fell after step 42.](docs/assets/drift-by-step.png)
+
 ## How the experiment was run
 
 Compare feature tiers and model families with [walk-forward folds](docs/evaluation.md#predictive-evaluation-protocol) on steps 1–39. Use the [tier ablation](docs/experiments/phase3-ablation.md) and [tuning review](docs/experiments/phase4-tuning.md) to select candidates on development. Then [pre-register](docs/experiments/preregistration.md) the shortlist, thresholds and bootstrap, freeze the models and run [one shared test evaluation](docs/experiments/phase5-final-evaluation.md) on steps 40–49. Record access in the [test ledger](docs/experiments/test-ledger.md).

@@ -15,6 +15,7 @@ The default command uses only the published development aggregate and the [regis
 | `test-step-ap.png` | Phase 5 per-step AP for the four frozen arms. Shading starts at step 43 and marks the registered descriptive split. |
 | `queue-vs-random.png` | Phase 5 known illicit top-50 hits for each arm and the shared uniform random expectation by step. |
 | `cutoff-ties.png` | Phase 5 top-50 tie mass for legacy, refit and S2 alternatives, before and after step 43. The vertical scale is logarithmic and the dashed horizontal line marks five ties. |
+| `drift-by-step.png` | Label-free drift replay on steps 40–49: both alarm channels against their frozen development limits, with known illicit prevalence below for context. Rebuild it with `python docs/assets/build_drift_figure.py`, which reads only the tables in the [drift report](../experiments/drift-monitoring.md). |
 
 The development source contains only the Phase 3 arm means and validation-step AP. Its header records the source aggregate and digest. For the ablation intervals, the script resamples five whole validation steps within each fold for each of 1,000 draws (seed 42), averages the defined AP values within each fold and weights the defined fold means equally. It uses the 2.5th and 97.5th percentiles. These are descriptive development intervals. The Phase 3 report gives fold SDs and paired SEs for its selection rule. [Phase 3 measurements](../experiments/phase3-ablation.md)
 

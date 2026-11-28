@@ -45,7 +45,7 @@ def render_drift(report: Path, output: Path) -> None:
     heading(
         figure,
         "Label-free drift around step 43",
-        "S2 conditional on A1 · frozen development limits · prevalence shown for context",
+        "No alarm in steps 40–49 · frozen development limits · prevalence for context only",
     )
     for axis in (psi, prevalence):
         axis.set_facecolor(PAPER)
@@ -53,7 +53,7 @@ def render_drift(report: Path, output: Path) -> None:
         axis.axvspan(42.5, 49.5, color=GRID, alpha=0.45, lw=0)
         axis.axvline(42.5, color=MUTED, linestyle=":", lw=1)
     for key, short, color, marker in (
-        ("Score PSI", "Score", BLUE, "o"),
+        ("Top-feature median PSI", "Top-feature median", BLUE, "o"),
         ("Median predictor PSI", "Median predictor", TEAL, "D"),
     ):
         psi.plot(
