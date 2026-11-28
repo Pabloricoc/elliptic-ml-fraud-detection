@@ -196,6 +196,16 @@ def rank_transactions(steps: pd.Series, scores: pd.Series, seed: int) -> pd.Data
     return ranked.drop(columns="tie")
 
 
+def ranked_batch_scores(
+    steps: pd.Series, scores: pd.Series, seed: int, budget: int, threshold: float
+) -> pd.DataFrame:
+    """Apply the batch policy to scores already computed for a window."""
+    ranked = rank_transactions(steps, scores, seed)
+    ranked["above_threshold"] = ranked["risk_score"].ge(threshold)
+    ranked["in_review_queue"] = ranked["review_rank"].le(budget)
+    return ranked
+
+
 def review_queue(
     window: Window, scores: pd.Series, budget: int, seed: int
 ) -> tuple[dict[str, int | float | None], pd.DataFrame]:
