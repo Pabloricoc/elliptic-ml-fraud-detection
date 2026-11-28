@@ -1,4 +1,6 @@
 import csv
+import subprocess
+import sys
 from pathlib import Path
 from shutil import copyfile
 
@@ -129,6 +131,16 @@ def test_triage_validates_batches_and_capacity(
             {"class": "1"},
         ]:
             assert client.post("/v2/triage", json={**payload, **bad}).status_code == 422
+
+
+def test_serving_never_imports_plotting_libraries_at_startup() -> None:
+    # A read-only container has no writable matplotlib directory, so the API
+    # must start without importing SHAP or matplotlib.
+    code = (
+        "import sys, elliptic_fraud.api\n"
+        "assert not {'shap', 'matplotlib'} & set(sys.modules), sys.modules.keys()"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)
 
 
 def test_triage_is_unavailable_without_a_configured_ensemble(

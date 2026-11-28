@@ -5,12 +5,11 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from .explanations import explain_seed_average
 from .inference import FrozenSeedAverage, mean_member_scores
 from .ingestion import EllipticDataset
+from .model_evaluation import ranked_batch_scores
 from .model_features import build_feature_set
 from .schema import FEATURE_COLUMNS, DatasetError
-from .scoring import ranked_batch_scores
 
 # Predictors never use the time step. A single completed step is placed at an
 # arbitrary valid step so the registered per-step feature builder can run.
@@ -72,6 +71,10 @@ def triage_step(
     )
     if not explain:
         return TriageResult(ranked, None, None, None)
+    # SHAP imports matplotlib, which needs a writable config directory. Import
+    # it only when explanations are requested, so scoring never depends on it.
+    from .explanations import explain_seed_average
+
     queued = ranked.index[ranked["in_review_queue"]]
     contributions, base, residual = explain_seed_average(
         tuple(member.pipeline for member in ensemble.members), features.loc[queued]

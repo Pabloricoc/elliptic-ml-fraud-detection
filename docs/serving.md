@@ -54,10 +54,17 @@ Set `ELLIPTIC_TRIAGE_RUN` to a trusted frozen S2 ensemble directory to enable `P
 
 ```powershell
 $triageRun = (Resolve-Path 'artifacts/experiments/phase5-final/frozen-<id>/s2_lgbm').Path
-docker run --rm --read-only --publish 127.0.0.1:8000:8000 `
+docker run --rm --read-only --tmpfs /tmp --publish 127.0.0.1:8000:8000 `
   --mount "type=bind,source=$modelRun,target=/model,readonly" `
   --mount "type=bind,source=$triageRun,target=/triage,readonly" `
   --env ELLIPTIC_TRIAGE_RUN=/triage elliptic-fraud:local
+```
+
+The root filesystem stays read-only. `--tmpfs /tmp` gives SHAP's plotting dependency the writable cache directory it needs for explanations (`MPLCONFIGDIR=/tmp/matplotlib` is set in the image). `/v1/score` never loads it.
+
+```powershell
+# Check which scenarios are loaded
+Invoke-RestMethod http://127.0.0.1:8000/health
 ```
 
 The request describes one complete step. Each transaction carries its decimal ID and the 165 anonymous release values in file order (`feature_001` to `feature_165`, without the time step). `funding_edges` lists the step's directed edges, and every edge must connect two supplied transactions. The service rebuilds the registered `T1b+T2+T3` predictors from that step alone. It scores with the mean probability of the five members, ranks with the same deterministic tie rule as batch scoring and returns the top `review_budget` transactions (default 50, at most 500). It also reports the frozen F4 threshold flag and, unless `explain` is `false`, the base value and five largest SHAP contributions for each queued transaction. Contributions are in mean member log-odds, the same units as the batch `review_queue.csv`. A request accepts up to 10,000 transactions and 30,000 edges. Invalid batches return HTTP 422.

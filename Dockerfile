@@ -3,9 +3,11 @@ FROM python:3.11-slim-bookworm
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    ELLIPTIC_MODEL_RUN=/model
+    ELLIPTIC_MODEL_RUN=/model \
+    MPLCONFIGDIR=/tmp/matplotlib
 # Optional: mount a frozen S2 ensemble and set ELLIPTIC_TRIAGE_RUN=/triage
-# to enable POST /v2/triage.
+# to enable POST /v2/triage. Its SHAP explanations import matplotlib, which
+# needs a writable MPLCONFIGDIR: run a read-only container with --tmpfs /tmp.
 
 WORKDIR /app
 
